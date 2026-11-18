@@ -19,3 +19,10 @@ describe("KI-Kosten", () => {
     expect(pricesStale("2026-03-01", now)).toBe(true);
   });
 });
+
+import { costUsd as cost2 } from "./usage";
+describe("Websuche kostet 1 Cent je Suche", () => {
+  it("zusätzlich zu den Token", () => {
+    expect(cost2("claude-haiku-5-5", { input_tokens: 0, output_tokens: 0, web_searches: 3 })).toBeCloseTo(0.03);
+  });
+});

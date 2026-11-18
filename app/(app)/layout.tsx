@@ -13,6 +13,7 @@ import { fmtDate } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
 import { hasPermission, type Permission } from "@/lib/permissions";
 import { serverLabel, ownAllianceTag } from "@/lib/serverinfo";
+import { proposalCount } from "@/lib/services/knowledge";
 import { ADMIN_PERMS, adminNav } from "@/lib/adminTabs";
 import { BetaFeedback } from "@/components/BetaFeedback";
 import { canFeedback } from "@/lib/services/feedback";
@@ -49,6 +50,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   items.push({ href: "/screenshots", label: t("nav.screenshots") });
   if (can("incidents.report") || can("incidents.view")) items.push({ href: "/incidents", label: t("nav.incidents") });
   if (can("ai.advice") || can("incidents.report")) items.push({ href: "/ai", label: t("aichat.nav") });
+  if (can("ai.advice")) items.push({ href: "/knowledge", label: t("knowledge.nav"), badge: await proposalCount(db, user) });
   if (isAdmin) {
     items.push({ href: "/admin", label: t("nav.admin"), sepBefore: true, children: adminNav(can).map((x) => ({ href: x.href, label: t(x.label) })) });
   }

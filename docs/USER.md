@@ -150,3 +150,9 @@ Antworten erscheinen live. Die KI schlägt bei Bedarf selbst in den Spieldaten n
 
 ## Map-Import prüfen
 Auf dem Server: `docker compose exec worker npm run map:status` – zeigt Weltstatus, Zeitplan und die letzten Importe. Mit `-- --player <Name>` die Dörfer eines Spielers im Tool, mit `-- --fetch` die aktuelle map.sql vom Spielserver (neu oder schon importiert? Dörfer des Spielers darin), mit `-- --import` sofort importieren. Logs des Workers: `docker compose logs --tail 50 worker`.
+
+## Wissen und Skills
+**Wissen** (Menü): Tabellen anlegen (starten mit Name + Wert), Spalten mit Typ ergänzen (Text, Zahl, Auswahl, Häkchen, Link, Datum, MD-Seite = eigene Beschreibung je Zeile), Zeilen hinzufügen/bearbeiten, Wiki-Seiten in Markdown schreiben. Neu ist alles privat; „Einstellungen → Für die Allianz vorschlagen“ schickt es an die Admins. Admins/Moderatoren sehen oben „Vorschläge für die Allianz“ (Zahl im Menü) und übernehmen für alle oder lehnen ab.
+**Im KI-Chat** z. B. „Was kostet es, meinen Helden wiederzubeleben?“ – die KI sucht in eurem Wissen, dann im Web, nennt die Quelle und bietet an, eine Tabelle anzulegen (auch mit Hunderten Zeilen auf einmal). Gibt es dazu noch kein Allianz-Wissen, schlägt sie es den Admins vor.
+**Skills** (KI → Skills): Name, Anweisungen und verknüpfte Tabellen; „Neuer Chat“ startet einen Chat, in dem der Skill gilt.
+**Admin:** Websuche muss in der Anthropic-Konsole erlaubt sein (Settings → Privacy/Web search); abschalten mit `AI_WEB_TOOLS=false`. Kosten: 1 Cent je Suche zusätzlich.

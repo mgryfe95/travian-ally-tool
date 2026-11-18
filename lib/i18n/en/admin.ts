@@ -86,6 +86,7 @@ const en = {
   "admin.perm.messenger.use": "Messenger: send/receive direct messages",
   "admin.perm.messenger.broadcast": "Messenger: send broadcast messages",
   "admin.perm.ai.advice": "Use AI suggestions (incl. AI instructions and village type)",
+  "admin.perm.knowledge.manage": "Approve knowledge and skills for the alliance",
   "admin.perm.incidents.report": "Report incidents (battle reports)",
   "admin.perm.incidents.view": "View all alliance incidents",
   "admin.perm.schedule.manage": "Manage alliance schedule and call templates, send calls",

@@ -1010,6 +1010,8 @@ model AiChat {
   id         Int             @id @default(autoincrement())
   userId     String
   kind       String          @default("chat")
+  /// Chat gehört zu einem Skill (dessen Anweisungen gelten)
+  skillId    Int?
   title      String          @default("")
   incidentId Int?            @unique
   createdAt  DateTime        @default(now())
@@ -1029,4 +1031,90 @@ model AiChatMessage {
   createdAt DateTime @default(now())
 
   @@index([chatId, id])
+}
+
+/// Wissens-Tabelle (ähnlich Notion). status: private (nur Besitzer) | proposed (Besitzer + Admins zur Freigabe) | alliance (alle Mitglieder).
+model KnowledgeTable {
+  id           Int               @id @default(autoincrement())
+  ownerId      String
+  status       String            @default("private")
+  title        String
+  description  String            @default("")
+  createdByAi  Boolean           @default(false)
+  /// Begründung beim Vorschlag für die Allianz (z. B. „Noch keine Daten zu Helden-Wiederbelebung“)
+  proposalNote String            @default("")
+  proposedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  columns      KnowledgeColumn[]
+  rows         KnowledgeRow[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+/// Spalte: type = text | number | select | checkbox | url | date | md (Markdown-Seite je Zeile)
+model KnowledgeColumn {
+  id        Int            @id @default(autoincrement())
+  tableId   Int
+  table     KnowledgeTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  name      String
+  type      String         @default("text")
+  /// Auswahlwerte bei type = select
+  options   Json           @default("[]")
+  sortOrder Int            @default(0)
+
+  @@unique([tableId, name])
+}
+
+model KnowledgeRow {
+  id        Int            @id @default(autoincrement())
+  tableId   Int
+  table     KnowledgeTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  /// Werte je Spalten-id ({"12": "Wert"}); MD-Spalten stehen als KnowledgeDoc daneben
+  cells     Json           @default("{}")
+  sortOrder Int            @default(0)
+  createdBy String
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([tableId, sortOrder])
+}
+
+/// Markdown-Seite (LLM-Wiki): frei oder an eine Zeile + MD-Spalte geheftet. Sichtbarkeit wie Tabellen (bei angehefteten: die der Tabelle).
+model KnowledgeDoc {
+  id           Int       @id @default(autoincrement())
+  ownerId      String
+  status       String    @default("private")
+  title        String
+  body         String    @default("")
+  tableId      Int?
+  rowId        Int?
+  columnId     Int?
+  createdByAi  Boolean   @default(false)
+  proposalNote String    @default("")
+  proposedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([rowId, columnId])
+  @@index([ownerId])
+  @@index([tableId])
+}
+
+/// Skill: eigene Anweisungen + verknüpfte Wissens-Tabellen; Chats je Skill. status wie Tabellen.
+model AiSkill {
+  id           Int       @id @default(autoincrement())
+  ownerId      String
+  status       String    @default("private")
+  name         String
+  description  String    @default("")
+  instructions String    @default("")
+  tableIds     Int[]
+  proposalNote String    @default("")
+  proposedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([ownerId])
 }

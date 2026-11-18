@@ -88,6 +88,7 @@ const de: Record<keyof typeof en, string> = {
   "admin.perm.messenger.use": "Messenger: Direktnachrichten senden/empfangen",
   "admin.perm.messenger.broadcast": "Messenger: Rundnachrichten senden",
   "admin.perm.ai.advice": "KI-Vorschläge nutzen (inkl. KI-Instruktionen und Dorftyp)",
+  "admin.perm.knowledge.manage": "Wissen und Skills für die Allianz freigeben",
   "admin.perm.incidents.report": "Incidents melden (Kampfberichte)",
   "admin.perm.incidents.view": "Alle Incidents der Allianz einsehen",
   "admin.perm.schedule.manage": "Allianz-Schedule und Call-Vorlagen verwalten, Calls senden",

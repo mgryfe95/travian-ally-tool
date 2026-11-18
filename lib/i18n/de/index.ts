@@ -15,5 +15,6 @@ import beta from "./beta";
 import push from "./push";
 import aichat from "./aichat";
 import install from "./install";
+import knowledge from "./knowledge";
 
-export const de = { ...common, ...nav, ...auth, ...admin, ...chat, ...messenger, ...schedule, ...villages, ...screenshots, ...overview, ...incidents, ...help, ...beta, ...push, ...aichat, ...install, ...errors, };
+export const de = { ...common, ...nav, ...auth, ...admin, ...chat, ...messenger, ...schedule, ...villages, ...screenshots, ...overview, ...incidents, ...help, ...beta, ...push, ...aichat, ...install, ...knowledge, ...errors, };

@@ -88,6 +88,7 @@ const fr: Record<keyof typeof en, string> = {
   "admin.perm.messenger.use": "Messagerie : envoyer/recevoir des messages directs",
   "admin.perm.messenger.broadcast": "Messagerie : envoyer des messages groupés",
   "admin.perm.ai.advice": "Utiliser les suggestions IA (y compris instructions IA et type de village)",
+  "admin.perm.knowledge.manage": "Valider connaissances et skills pour l'alliance",
   "admin.perm.incidents.report": "Signaler des incidents (rapports de combat)",
   "admin.perm.incidents.view": "Voir tous les incidents de l’alliance",
   "admin.perm.schedule.manage": "Gérer le planning de l’alliance et les modèles d’appel, envoyer des appels",

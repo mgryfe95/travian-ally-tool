@@ -11,14 +11,17 @@ import { canUseChat, chatGate, getChat, listChats } from "@/lib/services/aichat"
 import { loadMatrix } from "@/lib/services/context";
 import { listMemory } from "@/lib/services/memory";
 import { requireUser } from "@/lib/session";
-import { deleteChatAction, deleteMemoryAction, finishAction, newChatAction, reembedAction, savePromptAction } from "./actions";
+import { deleteChatAction, deleteMemoryAction, deleteSkillAction, finishAction, newChatAction, reembedAction, savePromptAction, saveSkillAction } from "./actions";
+import { proposeAction } from "../knowledge/actions";
+import { getSkill, listSkills } from "@/lib/services/skills";
+import { listKnowledge } from "@/lib/services/knowledge";
 
 export const dynamic = "force-dynamic";
 
-const TABS = [["chats", "aichat.tab.chats"], ["prompt", "aichat.tab.prompt"], ["rag", "aichat.tab.rag"]] as const;
-const SOURCES = ["incident", "chat", "recommendation", "knowledge"] as const;
+const TABS = [["chats", "aichat.tab.chats"], ["skills", "aichat.tab.skills"], ["prompt", "aichat.tab.prompt"], ["rag", "aichat.tab.rag"]] as const;
+const SOURCES = ["incident", "chat", "recommendation", "kb_table", "kb_row", "kb_doc"] as const;
 
-export default async function AiPage({ searchParams }: { searchParams: Promise<{ tab?: string; c?: string; error?: string; saved?: string; embedded?: string; src?: string }> }) {
+export default async function AiPage({ searchParams }: { searchParams: Promise<{ tab?: string; c?: string; error?: string; saved?: string; embedded?: string; src?: string; s?: string; proposed?: string }> }) {
   const user = await requireUser();
   const { t, locale } = await getT();
   const sp = await searchParams;
@@ -54,6 +57,57 @@ export default async function AiPage({ searchParams }: { searchParams: Promise<{
     );
   }
 
+  if (tab === "skills") {
+    const skills = await listSkills(db, user);
+    const sel = Number(sp.s) > 0 ? await getSkill(db, user, Number(sp.s)) : null;
+    const k = await listKnowledge(db, user);
+    const chats = sel ? (await listChats(db, user.id)).filter((c) => c.skillId === sel.id) : [];
+    const form = (x?: NonNullable<typeof sel>) => (
+      <form action={saveSkillAction} className="card" style={{ display: "grid", gap: 8 }} aria-labelledby="sk-form">
+        <h2 id="sk-form">{x ? t("skills.edit") : t("skills.new")}</h2>
+        <input type="hidden" name="id" value={x?.id ?? 0} />
+        <label className="lbl" htmlFor="sk-n">{t("skills.f.name")}</label><input id="sk-n" name="name" className="field" required minLength={2} maxLength={80} defaultValue={x?.name} />
+        <label className="lbl" htmlFor="sk-d">{t("skills.f.description")}</label><input id="sk-d" name="description" className="field" maxLength={500} defaultValue={x?.description} />
+        <label className="lbl" htmlFor="sk-i">{t("skills.f.instructions")}</label><textarea id="sk-i" name="instructions" className="field" rows={8} maxLength={8000} defaultValue={x?.instructions} placeholder={t("skills.f.instructionsPh")} />
+        <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="lbl">{t("skills.f.tables")}</legend>
+          {k.tables.length === 0 ? <p className="sub">{t("knowledge.none")}</p> : k.tables.map((tb) => <label key={tb.id} style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" name="tableIds" value={tb.id} defaultChecked={x?.tableIds.includes(tb.id)} /> {tb.title}</label>)}
+        </fieldset>
+        <div><button className="btn">{t("skills.save")}</button></div>
+      </form>
+    );
+    return (
+      <>{head}{tabs}{err}
+        <p className="sub">{t("skills.intro")}</p>
+        {sp.proposed && <p className="card soft" role="status">{t("knowledge.proposedDone")}</p>}
+        <section className="card" aria-labelledby="sk-list">
+          <h2 id="sk-list">{t("aichat.tab.skills")}</h2>
+          {skills.length === 0 ? <p className="sub">{t("skills.none")}</p> : (
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>
+              {skills.map((x) => (
+                <li key={x.id}>
+                  <div><Link href={`/ai?tab=skills&s=${x.id}`}><b>{x.name}</b></Link> {x.status !== "alliance" && <span className={`pill ${x.status === "proposed" ? "p-wait" : "p-none"}`} style={{ fontSize: 11 }}>{t(`knowledge.status.${x.status}` as MessageKey)}</span>} <span className="sub">· {t("skills.chats", { n: x.chats })}</span></div>
+                  {x.description && <div className="sub" style={{ fontSize: 12 }}>{x.description}</div>}
+                  <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                    {canChat && <form action={newChatAction}><input type="hidden" name="skillId" value={x.id} /><button className="btn sm">{t("skills.newChat")}</button></form>}
+                    {x.ownerId === user.id && x.status === "private" && <form action={proposeAction} className="row" style={{ gap: 4 }}><input type="hidden" name="kind" value="skill" /><input type="hidden" name="id" value={x.id} /><input name="note" className="field" style={{ width: 200 }} placeholder={t("knowledge.proposeNote")} aria-label={t("knowledge.proposeNote")} maxLength={500} /><button className="btn ghost sm">{t("knowledge.propose")}</button></form>}
+                    {x.ownerId === user.id && x.status !== "alliance" && <form action={deleteSkillAction}><input type="hidden" name="id" value={x.id} /><button className="btn ghost sm">{t("skills.delete")}</button></form>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        {sel && (
+          <section className="card" aria-labelledby="sk-chats">
+            <h2 id="sk-chats">{t("skills.chatsOf", { name: sel.name })}</h2>
+            {chats.length === 0 ? <p className="sub">{t("aichat.empty")}</p> : chats.map((c) => <Link key={c.id} className="listbtn" href={`/ai?c=${c.id}`}>{c.title || "…"} <span className="sub" style={{ fontSize: 11 }}>{fmtDate(c.updatedAt, locale, { dateStyle: "short", timeStyle: "short" })}</span></Link>)}
+          </section>
+        )}
+        {sel?.editable ? form(sel) : form()}
+      </>
+    );
+  }
+
   if (tab === "rag") {
     const src = SOURCES.find((s) => s === sp.src);
     const rows = await listMemory(db, user.id, { sourceType: src });
@@ -79,7 +133,7 @@ export default async function AiPage({ searchParams }: { searchParams: Promise<{
                 <tr key={r.id}>
                   <td>{t(`aichat.rag.src.${r.sourceType}` as MessageKey)}{r.scope === "global" ? <span className="sub"> · {t("aichat.rag.global")}</span> : null}</td>
                   <td style={{ maxWidth: 520 }}>
-                    {r.sourceType === "incident" && r.sourceId ? <Link href={`/incidents/${r.sourceId}`}><b>{r.title}</b></Link> : r.sourceType === "chat" && r.sourceId ? <Link href={`/ai?c=${r.sourceId}`}><b>{r.title}</b></Link> : <b>{r.title}</b>}
+                    {(() => { const href = !r.sourceId ? null : r.sourceType === "incident" ? `/incidents/${r.sourceId}` : r.sourceType === "chat" ? `/ai?c=${r.sourceId}` : r.sourceType === "kb_table" ? `/knowledge/t/${r.sourceId}` : r.sourceType === "kb_doc" ? `/knowledge/d/${r.sourceId}` : null; return href ? <Link href={href}><b>{r.title}</b></Link> : <b>{r.title}</b>; })()}
                     <div className="sub" style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{r.body.length > 300 ? `${r.body.slice(0, 300)}…` : r.body}</div>
                   </td>
                   <td className="mono" style={{ fontSize: 12 }}>{r.embeddedAt ? `✓ ${r.embedModel} · ${r.dims}d` : t("aichat.rag.notEmbedded")}</td>
@@ -118,7 +172,7 @@ export default async function AiPage({ searchParams }: { searchParams: Promise<{
             <Link key={c.id} className={`listbtn ${c.id === chat?.id ? "on" : ""}`} href={`/ai?c=${c.id}`} aria-current={c.id === chat?.id ? "page" : undefined} style={{ flexDirection: "column", alignItems: "flex-start", padding: "6px 10px" }}>
               <span>{c.title || "…"}</span>
               <span style={{ fontSize: 11 }}>
-                {c.kind === "incident" && <span className="pill p-wait">{t("aichat.badge.incident")}{c.incidentStatus && c.incidentStatus !== "clarifying" ? ` · ${t("aichat.badge.done")}` : ""}</span>} {fmtDate(c.updatedAt, locale, { dateStyle: "short", timeStyle: "short" })}
+                {c.skillName && <span className="pill p-none">🧩 {c.skillName}</span>} {c.kind === "incident" && <span className="pill p-wait">{t("aichat.badge.incident")}{c.incidentStatus && c.incidentStatus !== "clarifying" ? ` · ${t("aichat.badge.done")}` : ""}</span>} {fmtDate(c.updatedAt, locale, { dateStyle: "short", timeStyle: "short" })}
               </span>
             </Link>
           ))}

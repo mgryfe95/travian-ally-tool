@@ -136,3 +136,9 @@ Offen:
 - 13.11.: APK vorerst weggelassen (Web-App genügt). Build-Skript ruht im Repo; Download-Route und Seite `/install` entfernt.
 - Verlustwert nutzt nur die Summe der Ausbildungskosten (`UnitName.costTotal`); Aufteilung nach Holz/Lehm/Eisen/Getreide erst, wenn Einheitenkosten je Rohstoff importiert sind. Helden ohne Wert.
 - Kampfbericht direkt im KI-Chat hochladen: noch nicht (Weg: Incident/Screenshot-Upload, dann Frage im Chat).
+
+## 2026-11-18 · Wissen & Skills
+- Websuche (Haiku 5.5) über `web_search_20250305`; neuere Variante mit dynamischem Filtern gibt es nur für größere Modelle. Ob die Websuche in der Anthropic-Konsole erlaubt ist, muss der Admin prüfen.
+- Tabellen-Editor bewusst einfach (Formular je Zeile, 200 Zeilen je Seite); kein Sortieren/Filtern/Inline-Editing wie Notion – bei Bedarf nachziehen.
+- MD-Spalte: Beschreibung kommt vom Nutzer oder von der KI (Werkzeug); automatisches Erzeugen für alle Zeilen per Knopf wäre ein Folgeschritt (Kosten!).
+- Skills können noch nicht von der KI selbst angelegt werden.

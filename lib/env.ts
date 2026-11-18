@@ -12,7 +12,8 @@ const schema = z.object({
   /** Eine oder mehrere Allianz-IDs, kommagetrennt (z. B. `36,7`). Alle gelten implizit als „Eigene Allianz“; weitere pflegt der Admin im UI. */
   TRAVIAN_ALLIANCE_ID: z.string().default(""),
   /** Zusätzlicher Abruf-Takt (cron); leer = aus. Standard: nur täglich zur `MAP_RELEASE_TIME`. */
-  IMPORT_CRON: z.string().default(""),
+  /** Stündlicher Abruf (Standard „7 * * * *“): Travian aktualisiert map.sql auch tagsüber; unveränderte Dateien werden per Hash übersprungen. „off“ = aus. */
+  IMPORT_CRON: z.preprocess(emptyToUndefined, z.string().default("7 * * * *")),
   /** Halbjährlicher Spieldaten-Abgleich (Diff-Bericht, kein Import), z. B. "15 4 1 1,7 *"; leer = aus – erst nach Erlaubnis von Travian Games einschalten */
   GAMEDATA_REFRESH_CRON: z.string().default(""),
   INACTIVE_DAYS: z.coerce.number().int().positive().default(3),
@@ -69,6 +70,8 @@ const schema = z.object({
   /** Embeddings für die semantische Suche (RAG) über Voyage AI; ohne Schlüssel nur Volltextsuche. */
   VOYAGE_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
   EMBED_MODEL: z.string().default("voyage-3.5-lite"),
+  /** Websuche/-abruf für den KI-Chat (Anthropic-Server-Werkzeuge, 10 $ je 1000 Suchen; in der Anthropic-Konsole erlaubt sein) */
+  AI_WEB_TOOLS: z.preprocess((v) => v === undefined || v === "" ? true : v === "true" || v === "1", z.boolean()),
   /** KI-Chat: Nachrichten je Nutzer und Tag (Kostenbremse; Incident-Klärung zählt mit) */
   AI_CHAT_DAILY: z.coerce.number().int().min(0).default(40),
   ANTHROPIC_API_KEY: z.string().optional(),

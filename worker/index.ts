@@ -36,7 +36,7 @@ export async function runImport() {
 }
 
 // Optionaler zusätzlicher Takt (Standard: aus – map.sql erscheint nur einmal täglich).
-if (cfg.IMPORT_CRON) {
+if (cfg.IMPORT_CRON && cfg.IMPORT_CRON !== "off") {
   if (!cron.validate(cfg.IMPORT_CRON)) throw new Error(`Invalid IMPORT_CRON: ${cfg.IMPORT_CRON}`);
   cron.schedule(cfg.IMPORT_CRON, () => void runImport());
 }
@@ -49,4 +49,4 @@ cron.schedule("35 3 * * *", () => void pruneOldDirectMessages(db).then((n) => n 
 cron.schedule("40 * * * *", () => void cleanupOrphanAttachments(db).then((n) => n && console.log("[worker] verwaiste Uploads gelöscht:", n)).catch((e) => console.error("[worker] cleanup failed", e)));
 if (cfg.GAMEDATA_REFRESH_CRON) cron.schedule(cfg.GAMEDATA_REFRESH_CRON, () => void refreshGameData(db).then((r) => console.log("[worker] Spieldaten-Abgleich:", r.status, r.changed?.length ?? 0, "geändert")).catch((e) => console.error("[worker] gamedata refresh failed", e)));
 void runImport();
-console.log(`[worker] started, daily at ${cfg.MAP_RELEASE_TIME} ${cfg.GAME_TIMEZONE}${cfg.IMPORT_CRON ? `, extra "${cfg.IMPORT_CRON}"` : ""}`);
+console.log(`[worker] started, daily at ${cfg.MAP_RELEASE_TIME} ${cfg.GAME_TIMEZONE}${cfg.IMPORT_CRON && cfg.IMPORT_CRON !== "off" ? `, extra "${cfg.IMPORT_CRON}"` : ""}`);

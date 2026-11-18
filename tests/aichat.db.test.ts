@@ -122,7 +122,7 @@ describe("Freier KI-Chat", () => {
     expect(r.answer).toBe("Baue die **Mauer** aus.");
     const req = requests[0]!;
     expect(req.system[1]).toMatch(/Ich spiele defensiv/);
-    expect(req.tools?.map((x) => x.name)).toEqual(["list_buildings", "get_building", "get_units", "compare_battle_losses", "search_memory"]);
+    expect(req.tools?.map((x) => ("name" in x ? x.name : "?"))).toEqual(expect.arrayContaining(["list_buildings", "get_building", "get_units", "compare_battle_losses", "search_memory", "create_knowledge_table", "add_knowledge_rows", "web_search"]));
     const last = req.messages.at(-1)!.content;
     expect(last).toMatch(/Answer in German/);
     expect(last).toMatch(/<situation>[\s\S]*"name":"Home"/);
@@ -196,19 +196,19 @@ describe("Werkzeuge des Chats: Spieldaten und Verlustvergleich", () => {
     const b = await db.building.create({ data: { versionId: v.id, key: "granary", gid: 11, name: "Kornspeicher", nameEn: "Granary", category: "infrastructure", maxLevel: 20 } });
     for (const [level, cap] of [[1, 1200], [2, 1700], [3, 2300]] as const)
       await db.buildingLevel.create({ data: { buildingId: b.id, level, costWood: 80 * level, costClay: 100 * level, costIron: 70 * level, costCrop: 20 * level, upkeep: 1, buildTimeSec: 1600 * level, culturePoints: 1, effects: {}, effectRows: { create: [{ effect: "capacity", value: cap }] } } });
-    const bt = await runChatTool(db, "u1", "en", "get_building", { name: "kornspeicher" });
+    const bt = await runChatTool(db, me, "en", "get_building", { name: "kornspeicher" });
     expect(bt.text).toMatch(/Granary \/ Kornspeicher \(max level 20, server speed x2\)/);
     expect(bt.text).toMatch(/\| 3 \| 240 \| 300 \| 210 \| 60 \|/);
-    expect((await runChatTool(db, "u1", "en", "get_building", { name: "Castle" })).error).toBe(true);
-    expect((await runChatTool(db, "u1", "en", "get_building", {})).error).toBe(true);
-    expect((await runChatTool(db, "u1", "en", "list_buildings", {})).text).toMatch(/Granary \/ Kornspeicher \(max 20/);
+    expect((await runChatTool(db, me, "en", "get_building", { name: "Castle" })).error).toBe(true);
+    expect((await runChatTool(db, me, "en", "get_building", {})).error).toBe(true);
+    expect((await runChatTool(db, me, "en", "list_buildings", {})).text).toMatch(/Granary \/ Kornspeicher \(max 20/);
 
     await db.unitName.createMany({ data: [
       { tribeVid: 2, slot: 1, nameEn: "Clubswinger", nameDe: "Keulenschwinger", costTotal: 250, upkeep: 1, attack: 40, gameVersion: "t", source: "t" },
       { tribeVid: 1, slot: 1, nameEn: "Legionnaire", nameDe: "Legionär", costTotal: 440, upkeep: 1, attack: 40, gameVersion: "t", source: "t" },
     ] });
-    expect((await runChatTool(db, "u1", "en", "get_units", { tribe: "Römer" })).text).toMatch(/\| 1 \| 1 \| Legionnaire \/ Legionär \| 40 .*\| 440 \|/);
-    expect((await runChatTool(db, "u1", "en", "get_units", { tribe: "elves" })).error).toBe(true);
+    expect((await runChatTool(db, me, "en", "get_units", { tribe: "Römer" })).text).toMatch(/\| 1 \| 1 \| Legionnaire \/ Legionär \| 40 .*\| 440 \|/);
+    expect((await runChatTool(db, me, "en", "get_units", { tribe: "elves" })).error).toBe(true);
 
     const inc = await db.incident.create({ data: { userId: "u1", villageId: 10, kind: "attack", attackerName: "Evil", attackerPlayerId: 9, answers: {}, threatUntil: new Date(), attackerLosses: [{ unit: "Legionnaire", count: 10 }], defenderLosses: [{ unit: "Keulenschwinger", count: 20 }, { unit: "Hero", count: 1 }] } });
     const c = await compareLosses(db, inc);
@@ -216,8 +216,8 @@ describe("Werkzeuge des Chats: Spieldaten und Verlustvergleich", () => {
     expect(c.defender).toMatchObject({ tribe: 2, total: 5000, upkeep: 20, unknown: ["Hero"] });
     expect(c.moreLost).toBe("unknown");
     await db.incident.update({ where: { id: inc.id }, data: { defenderLosses: [{ unit: "Keulenschwinger", count: 20 }] } });
-    const r = JSON.parse((await runChatTool(db, "u1", "en", "compare_battle_losses", {})).text);
+    const r = JSON.parse((await runChatTool(db, me, "en", "compare_battle_losses", {})).text);
     expect(r).toMatchObject({ incident: { id: inc.id }, moreLost: "defender", ownLosses: { total: 5000 } });
-    expect((await runChatTool(db, "u2", "en", "compare_battle_losses", { incident_id: inc.id })).error).toBe(true); // fremder Incident
+    expect((await runChatTool(db, other, "en", "compare_battle_losses", { incident_id: inc.id })).error).toBe(true); // fremder Incident
   });
 });

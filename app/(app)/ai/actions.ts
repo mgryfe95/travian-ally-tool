@@ -8,6 +8,7 @@ import { ForbiddenError } from "@/lib/permissions";
 import { createChat, deleteChat, finishClarification, setChatPrompt } from "@/lib/services/aichat";
 import { deleteMemory, embedMemory } from "@/lib/services/memory";
 import { requireUser } from "@/lib/session";
+import { deleteSkill, saveSkill } from "@/lib/services/skills";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 async function errorText(e: unknown) {
@@ -16,12 +17,13 @@ async function errorText(e: unknown) {
   return localizeError(new AppError("err.internal"), await getLocale());
 }
 
-export async function newChatAction() {
+export async function newChatAction(f?: FormData) {
   const user = await requireUser();
   let id: number | undefined;
   let error: string | undefined;
   try {
-    id = (await createChat(db, user)).id;
+    const skill = Number(f?.get("skillId") ?? 0);
+    id = (await createChat(db, user, skill > 0 ? skill : null)).id;
   } catch (e) {
     error = await errorText(e);
   }
@@ -76,4 +78,26 @@ export async function deleteMemoryAction(f: FormData) {
   const user = await requireUser();
   await deleteMemory(db, user.id, Number(str(f, "id")));
   redirect("/ai?tab=rag");
+}
+
+export async function saveSkillAction(f: FormData) {
+  const user = await requireUser();
+  const id = Number(str(f, "id"));
+  let saved = 0;
+  try {
+    saved = (await saveSkill(db, user, { id: id > 0 ? id : undefined, name: str(f, "name"), description: str(f, "description"), instructions: str(f, "instructions"), tableIds: f.getAll("tableIds").map(Number).filter((n) => n > 0) })).id;
+  } catch (e) {
+    redirect(`/ai?tab=skills&error=${encodeURIComponent(await errorText(e))}`);
+  }
+  redirect(`/ai?tab=skills&s=${saved}&saved=1`);
+}
+
+export async function deleteSkillAction(f: FormData) {
+  const user = await requireUser();
+  try {
+    await deleteSkill(db, user, Number(str(f, "id")));
+  } catch (e) {
+    redirect(`/ai?tab=skills&error=${encodeURIComponent(await errorText(e))}`);
+  }
+  redirect("/ai?tab=skills");
 }

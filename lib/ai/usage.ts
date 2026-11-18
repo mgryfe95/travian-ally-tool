@@ -19,7 +19,8 @@ export const RATES: Record<string, Rate[]> = {
 /** Unbekanntes Modell: vorsichtig mit den Opus-Preisen rechnen, damit das Budget nicht unterschätzt wird. */
 const FALLBACK = RATES["claude-opus-5-5"]!;
 
-export type TokenUsage = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null };
+/** `web_searches`: Websuche (Server-Werkzeug), 10 $ je 1000 Suchen zusätzlich zu den Token. */
+export type TokenUsage = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; web_searches?: number };
 
 export function costUsd(model: string, u: TokenUsage): number {
   const write = u.cache_creation_input_tokens ?? 0;
@@ -27,7 +28,7 @@ export function costUsd(model: string, u: TokenUsage): number {
   const prompt = u.input_tokens + write + read;
   const tiers = RATES[model] ?? FALLBACK;
   const r = tiers.find((x) => prompt <= x.maxPrompt) ?? tiers[tiers.length - 1]!;
-  return (u.input_tokens * r.input + write * r.cacheWrite + read * r.cacheRead + u.output_tokens * r.output) / 1_000_000;
+  return (u.input_tokens * r.input + write * r.cacheWrite + read * r.cacheRead + u.output_tokens * r.output) / 1_000_000 + (u.web_searches ?? 0) * 0.01;
 }
 
 export type Feature = "vision" | "advice" | "incident" | "chat" | "embed";
