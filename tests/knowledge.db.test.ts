@@ -2,10 +2,10 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setChatLlm, type ChatLlm, type LlmRequest } from "@/lib/ai/chat";
 import { setEmbedder, type Embedder } from "@/lib/ai/embed";
-import { runChatTool } from "@/lib/ai/tools";
+import { describeAddRows, runChatTool } from "@/lib/ai/tools";
 import { seedPermissions } from "@/lib/services/admin";
 import { createChat, listChats, sendChatMessage } from "@/lib/services/aichat";
-import { addColumns, addRows, createTable, decide, deleteRow, deleteTable, getTable, listKnowledge, normalizeCell, proposalCount, propose, tableMarkdown, updateRow, writeDoc } from "@/lib/services/knowledge";
+import { addColumns, addRows, createTable, type AddRowsReport, decide, deleteRow, deleteTable, getTable, listKnowledge, normalizeCell, proposalCount, propose, tableMarkdown, updateRow, writeDoc } from "@/lib/services/knowledge";
 import { listMemory, searchMemoryHybrid } from "@/lib/services/memory";
 import { saveSkill, skillContext } from "@/lib/services/skills";
 
@@ -58,6 +58,47 @@ describe("Wissens-Tabellen", () => {
     expect(normalizeCell({ type: "date", options: [] }, "2026-11-18T10:00")).toBe("2026-11-18");
     expect(normalizeCell({ type: "url", options: [] }, "https://support.travian.com/x")).toBe("https://support.travian.com/x");
     expect(normalizeCell({ type: "text", options: [] }, "")).toBeNull();
+  });
+
+  it("englische Tausender aus Web-Quellen, deutsche Dezimalzahlen bleiben", () => {
+    const num = (v: unknown) => normalizeCell({ type: "number", options: [] }, v);
+    expect(num("1,234,567")).toBe(1234567);
+    expect(num("12,345.5")).toBe(12345.5);
+    expect(num("1.234,5")).toBe(1234.5);
+    expect(num("2,5")).toBe(2.5);
+    expect(num("1 200")).toBe(1200);
+    expect(num(Number.NaN)).toBeNull();
+    expect(num("viel")).toBeNull();
+  });
+
+  it("Massenanlage meldet übersprungene Zeilen, unbekannte Spalten und verworfene Werte; Tabellenlimit → nichts angelegt", async () => {
+    const t = await createTable(db, me, { title: "Koordinaten", columns: [{ name: "x", type: "number" }, { name: "y", type: "number" }, { name: "Label", type: "text" }] });
+    const report: AddRowsReport = { skipped: 0, unknownColumns: [], rejected: [] };
+    const rows = [...Array.from({ length: 498 }, (_, i) => ({ x: i + 1, y: (i + 1) * 2, Label: `P${i + 1}` })), { x: "abc", Label: "bad", Quelle: "https://x" }, { Foo: 1 }];
+    const ids = await addRows(db, me, t.id, rows, report);
+    expect(ids).toHaveLength(499);
+    expect(report).toEqual({ skipped: 1, unknownColumns: ["Quelle", "Foo"], rejected: [{ row: 498, column: "x", value: "abc" }] });
+    const text = describeAddRows(ids, report);
+    expect(text).toMatch(/^added 499 rows/);
+    expect(text).toContain("1 rows skipped");
+    expect(text).toContain("ignored unknown columns: Quelle, Foo");
+    expect(text).toContain('row 499 x="abc"');
+    const view = await getTable(db, me, t.id, { limit: 1000 });
+    const x = view.columns.find((c) => c.name === "x")!;
+    expect(view.rows.map((r) => r.cells[String(x.id)]).slice(0, 3)).toEqual([1, 2, 3]);
+    expect(view.rows.map((r) => r.id)).toEqual(ids);
+    // Tabellenlimit überschritten → nichts angelegt
+    const before = await db.knowledgeRow.count({ where: { tableId: t.id } });
+    await db.knowledgeRow.createMany({ data: Array.from({ length: 4500 }, (_, j) => ({ tableId: t.id, cells: {}, sortOrder: 1000 + j, createdBy: "u1" })) });
+    await expect(addRows(db, me, t.id, Array.from({ length: 2 }, () => ({ x: 1 })))).rejects.toThrow();
+    expect(await db.knowledgeRow.count({ where: { tableId: t.id } })).toBe(before + 4500);
+  });
+
+  it("KI-Werkzeug add_knowledge_rows: Rückmeldung als Text", async () => {
+    const t = await createTable(db, me, { title: "Truppen", columns: [{ name: "Name", type: "text" }, { name: "Kosten", type: "number" }] });
+    const r = await runChatTool(db, me, "de", "add_knowledge_rows", { table_id: t.id, rows: [{ Name: "Phalanx", Kosten: 290 }, { Name: "Schwertkämpfer", Cost: 455 }] });
+    expect(r.error).toBeUndefined();
+    expect(r.text).toMatch(/^added 2 rows \(row_ids \d+…\d+\); ignored unknown columns: Cost$/);
   });
 
   it("privat → Vorschlag → Allianz: Sichtbarkeit, Rechte, globales Gedächtnis", async () => {

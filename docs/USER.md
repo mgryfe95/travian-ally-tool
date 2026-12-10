@@ -156,3 +156,9 @@ Auf dem Server: `docker compose exec worker npm run map:status` – zeigt Weltst
 **Im KI-Chat** z. B. „Was kostet es, meinen Helden wiederzubeleben?“ – die KI sucht in eurem Wissen, dann im Web, nennt die Quelle und bietet an, eine Tabelle anzulegen (auch mit Hunderten Zeilen auf einmal). Gibt es dazu noch kein Allianz-Wissen, schlägt sie es den Admins vor.
 **Skills** (KI → Skills): Name, Anweisungen und verknüpfte Tabellen; „Neuer Chat“ startet einen Chat, in dem der Skill gilt.
 **Admin:** Websuche muss in der Anthropic-Konsole erlaubt sein (Settings → Privacy/Web search); abschalten mit `AI_WEB_TOOLS=false`. Kosten: 1 Cent je Suche zusätzlich.
+
+## KI mit echtem Modell prüfen (Smoke-Test)
+Nach jedem Update der KI-Funktionen auf dem Server einmal ausführen: `docker compose exec app npm run ai:smoke`
+Der Test legt einen Wegwerf-Nutzer an, chattet wie ein Mitglied und prüft: **web** (Websuche mit Quelle), **table** (Tabelle anlegen + 500 Zeilen auf einmal), **read** (Tabelle lesen), **update** (Zeile ändern), **doc** (Wiki-Seite), **skill** (Skill-Chat mit verknüpfter Tabelle). Am Ende steht je Schritt ✓/✗ mit Dauer, Kosten und benutzten Werkzeugen; danach wird alles gelöscht. Kosten mit Haiku 5.5: wenige Cent.
+Optionen (nach `--`): `--rows 100` (weniger Zeilen), `--only web,table` (nur einzelne Schritte), `--keep` (Daten zum Ansehen behalten), `--lang en`.
+Wenn **web** fehlschlägt: Websuche in der Anthropic-Konsole erlauben; im Log (`docker compose logs --tail 100 app`) steht bei Ablehnung „[ai] Server-Werkzeuge abgelehnt“. Der Chat funktioniert dann weiter, nur ohne Websuche. Wenn **table** fehlschlägt: Ausgabe (Zeilenzahl, Stichprobe) an Claude weitergeben. „err.aichat.gate.budget“ = Monatsbudget erschöpft (Admin → Kosten).

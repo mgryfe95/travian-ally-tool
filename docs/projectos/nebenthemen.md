@@ -142,3 +142,10 @@ Offen:
 - Tabellen-Editor bewusst einfach (Formular je Zeile, 200 Zeilen je Seite); kein Sortieren/Filtern/Inline-Editing wie Notion – bei Bedarf nachziehen.
 - MD-Spalte: Beschreibung kommt vom Nutzer oder von der KI (Werkzeug); automatisches Erzeugen für alle Zeilen per Knopf wäre ein Folgeschritt (Kosten!).
 - Skills können noch nicht von der KI selbst angelegt werden.
+
+## 2026-12-10 · Echte Haiku-Prüfung
+- Korrektur zum 18.11.: Laut Anthropic-Doku unterstützt Haiku 5.5 die Websuche mit dynamischer Filterung (`web_search_20260318`); umgestellt. Falls die API sie trotzdem ablehnt, fällt der Chat automatisch auf „ohne Websuche“ zurück – dann ggf. auf `web_search_20250305` zurückdrehen.
+- Smoke-Test läuft nur manuell auf dem Server (kostet Geld). Möglicher Folgeschritt: nach `deploy.sh` automatisch `npm run ai:smoke -- --rows 50 --only table,read` ausführen.
+- Einbetten von 500 Zeilen läuft noch Zeile für Zeile (500 Einzel-INSERTs in `MemoryDoc`); bei spürbarer Wartezeit auf Sammel-Insert umstellen.
+- Eager-Input-Streaming für Werkzeuge (`eager_input_streaming`) bewusst nicht aktiviert: würde nur die Anzeige beschleunigen, die Eingaben dann aber ungeprüft liefern.
+

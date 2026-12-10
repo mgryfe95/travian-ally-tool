@@ -53,7 +53,12 @@ export function normalizeCell(col: Pick<KnowledgeColumn, "type" | "options">, ra
   if (raw === null || raw === undefined || raw === "") return null;
   switch (col.type) {
     case "number": {
-      const n = typeof raw === "number" ? raw : Number(String(raw).replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+      if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+      let s = String(raw).replace(/[\s\u00a0\u202f]/g, "");
+      // Englische Tausender (Web-Quellen): 1,234,567 oder 1,234.5 → Kommas entfernen; sonst deutsch (1.234,5 / 2,5)
+      if (/^-?\d{1,3}(,\d{3}){2,}(\.\d+)?$/.test(s) || /^-?\d{1,3}(,\d{3})+\.\d+$/.test(s)) s = s.replace(/,/g, "");
+      else s = s.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+      const n = Number(s);
       return Number.isFinite(n) ? n : null;
     }
     case "checkbox":
@@ -141,18 +146,22 @@ export async function deleteColumn(db: PrismaClient, actor: Actor, columnId: num
 
 export type RowInput = Record<string, unknown>;
 
+/** Was add_knowledge_rows nicht übernommen hat (Rückmeldung an die KI statt stillem Verwerfen). */
+export type AddRowsReport = { skipped: number; unknownColumns: string[]; rejected: { row: number; column: string; value: unknown }[] };
+
 /** Werte per Spaltenname oder -id zuordnen; MD-Spalten werden zu angehefteten Markdown-Seiten. */
-function splitCells(cols: KnowledgeColumn[], input: RowInput) {
+function splitCells(cols: KnowledgeColumn[], input: RowInput, report?: AddRowsReport, rowIndex = 0) {
   const byKey = new Map<string, KnowledgeColumn>();
   for (const c of cols) { byKey.set(c.name.toLowerCase(), c); byKey.set(String(c.id), c); }
   const cells: Record<string, string | number | boolean> = {};
   const md: { col: KnowledgeColumn; body: string }[] = [];
   for (const [k, v] of Object.entries(input)) {
     const col = byKey.get(k.trim().toLowerCase());
-    if (!col) continue;
+    if (!col) { if (report && report.unknownColumns.length < 50 && !report.unknownColumns.includes(k)) report.unknownColumns.push(k); continue; }
     if (col.type === "md") { if (v !== null && v !== undefined && String(v).trim()) md.push({ col, body: clip(String(v), LIMITS.md) }); continue; }
     const n = normalizeCell(col, v);
     if (n !== null) cells[String(col.id)] = n;
+    else if (report && v !== null && v !== undefined && v !== "" && report.rejected.length < 200) report.rejected.push({ row: rowIndex, column: col.name, value: v });
   }
   return { cells, md };
 }
@@ -162,23 +171,28 @@ const rowTitle = (t: { title: string }, cols: KnowledgeColumn[], cells: Record<s
   return `${t.title}: ${first ? String(cells[String(first.id)]) : "…"}`.slice(0, 200);
 };
 
-/** Bis zu 500 Zeilen auf einmal (KI oder Mensch). */
-export async function addRows(db: PrismaClient, actor: Actor, tableId: number, rows: RowInput[]) {
+/**
+ * Bis zu 500 Zeilen auf einmal (KI oder Mensch). Alles in einer Transaktion mit zwei Sammel-Inserts:
+ * bricht etwas ab, entsteht keine halbe Tabelle (sonst legt die KI beim Wiederholen Dubletten an).
+ */
+export async function addRows(db: PrismaClient, actor: Actor, tableId: number, rows: RowInput[], report?: AddRowsReport) {
   const t = await loadTable(db, actor, tableId, true);
   if (rows.length > LIMITS.rowsPerCall) throw new KnowledgeError("err.knowledge.tooManyRows", { max: LIMITS.rowsPerCall });
-  const count = await db.knowledgeRow.count({ where: { tableId } });
-  if (count + rows.length > LIMITS.rowsPerTable) throw new KnowledgeError("err.knowledge.limit");
-  const last = await db.knowledgeRow.findFirst({ where: { tableId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
-  let order = (last?.sortOrder ?? 0) + 1;
-  const ids: number[] = [];
-  for (const raw of rows) {
-    const { cells, md } = splitCells(t.columns, raw ?? {});
-    if (!Object.keys(cells).length && !md.length) continue;
-    const r = await db.knowledgeRow.create({ data: { tableId, cells, sortOrder: order++, createdBy: actor.id } });
-    for (const m of md) await db.knowledgeDoc.create({ data: { ownerId: t.ownerId, status: t.status, title: `${rowTitle(t, t.columns, cells)} · ${m.col.name}`, body: m.body, tableId, rowId: r.id, columnId: m.col.id } });
-    ids.push(r.id);
-  }
-  await db.knowledgeTable.update({ where: { id: tableId }, data: { updatedAt: new Date() } });
+  const prepared = rows.map((raw, i) => splitCells(t.columns, raw && typeof raw === "object" ? raw : {}, report, i)).filter((p) => Object.keys(p.cells).length || p.md.length);
+  if (report) report.skipped += rows.length - prepared.length;
+  const ids = await db.$transaction(async (tx) => {
+    const count = await tx.knowledgeRow.count({ where: { tableId } });
+    if (count + prepared.length > LIMITS.rowsPerTable) throw new KnowledgeError("err.knowledge.limit");
+    const last = await tx.knowledgeRow.findFirst({ where: { tableId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
+    const base = (last?.sortOrder ?? 0) + 1;
+    if (!prepared.length) return [];
+    const created = await tx.knowledgeRow.createManyAndReturn({ data: prepared.map((p, i) => ({ tableId, cells: p.cells, sortOrder: base + i, createdBy: actor.id })), select: { id: true, sortOrder: true } });
+    const idByOrder = new Map(created.map((r) => [r.sortOrder, r.id]));
+    const docs = prepared.flatMap((p, i) => p.md.map((m) => ({ ownerId: t.ownerId, status: t.status, title: `${rowTitle(t, t.columns, p.cells)} · ${m.col.name}`, body: m.body, tableId, rowId: idByOrder.get(base + i)!, columnId: m.col.id })));
+    if (docs.length) await tx.knowledgeDoc.createMany({ data: docs });
+    await tx.knowledgeTable.update({ where: { id: tableId }, data: { updatedAt: new Date() } });
+    return prepared.map((_, i) => idByOrder.get(base + i)!);
+  }, { timeout: 60_000 });
   await reindexRows(db, tableId, ids);
   return ids;
 }

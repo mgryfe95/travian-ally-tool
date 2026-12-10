@@ -11,13 +11,14 @@ export class ChatAiError extends AppError {}
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 export type LlmRequest = {
   system: string[]; messages: ChatTurn[]; schema?: Record<string, unknown>; effort?: "low" | "medium" | "high"; maxTokens?: number;
-  /** Werkzeuge (nur lesend); `runTool` führt sie aus. Höchstens MAX_TOOL_ROUNDS Runden. */
+  /** Werkzeuge (nur lesend); `runTool` führt sie aus. Höchstens MAX_TOOL_ROUNDS Werkzeug-Runden (Massenanlage in Teilen braucht mehrere). */
   tools?: Anthropic.ToolUnion[]; runTool?: (name: string, input: unknown) => Promise<{ text: string; error?: boolean }>;
   /** Streaming: Textstücke und Werkzeug-Aufrufe live melden */
   onText?: (delta: string) => void; onTool?: (name: string) => void;
 };
-export const MAX_TOOL_ROUNDS = 5;
-export type LlmResult = { text: string; model: string; usage: TokenUsage };
+export const MAX_TOOL_ROUNDS = 8;
+/** `rounds`: Verbrauch je API-Aufruf (Haiku-Preisstufe hängt von der Prompt-Länge des einzelnen Aufrufs ab, nicht von der Summe). */
+export type LlmResult = { text: string; model: string; usage: TokenUsage; rounds?: TokenUsage[] };
 export interface ChatLlm {
   complete(req: LlmRequest): Promise<LlmResult>;
 }
@@ -84,6 +85,14 @@ export const clarifyJsonSchema = {
   },
 };
 
+/** Server-Werkzeuge (Websuche/-abruf) erkennen: sie laufen bei Anthropic, nicht über runTool. */
+const isServerTool = (t: Anthropic.ToolUnion) => "type" in t && typeof t.type === "string" && /^web_(search|fetch)_/.test(t.type);
+
+const emptyUsage = (): TokenUsage => ({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, web_searches: 0 });
+
+/** Hinweis an das Modell, wenn ein Werkzeug-Aufruf am Ausgabelimit abgeschnitten wurde (z. B. 500 Zeilen auf einmal). */
+export const TRUNCATED_TOOL_CALL = "NOT executed: your output hit the token limit while writing this tool call, so its input is incomplete. Repeat it in smaller parts (e.g. at most 100 rows per add_knowledge_rows call).";
+
 export class ClaudeChatLlm implements ChatLlm {
   private readonly api: Anthropic;
   constructor(apiKey: string, private readonly model = DEFAULT_MODEL, api?: Anthropic) {
@@ -92,27 +101,56 @@ export class ClaudeChatLlm implements ChatLlm {
   async complete(req: LlmRequest): Promise<LlmResult> {
     const system = req.system.filter(Boolean).map((text, i) => (i === 0 ? { type: "text" as const, text, cache_control: { type: "ephemeral" as const } } : { type: "text" as const, text }));
     const messages: Anthropic.MessageParam[] = [...req.messages];
-    const usage: TokenUsage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    const usage = emptyUsage();
+    const rounds: TokenUsage[] = [];
+    let tools = req.tools?.length && req.runTool ? req.tools : undefined;
     let text = "";
+    let truncations = 0;
+    // Websuche mit dynamischer Filterung läuft in einem Code-Container: in Folgerunden (pause_turn, Werkzeug-Ergebnisse) denselben weiterverwenden
+    let container: string | undefined;
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-      const tools = req.tools && req.runTool && round < MAX_TOOL_ROUNDS ? req.tools : undefined;
-      const stream = this.api.messages.stream({
+      // Letzte Runde: Werkzeuge bleiben definiert (der Verlauf enthält tool_use-Blöcke, ohne Definition → 400), dürfen aber nicht mehr aufgerufen werden.
+      const last = round === MAX_TOOL_ROUNDS;
+      const params: Anthropic.MessageStreamParams = {
         model: this.model,
         max_tokens: req.maxTokens ?? 8000,
         system,
         messages,
-        ...(tools ? { tools } : {}),
+        ...(container ? { container } : {}),
+        ...(tools ? { tools, ...(last ? { tool_choice: { type: "none" as const } } : {}) } : {}),
         output_config: { effort: req.effort ?? "low", ...(req.schema ? { format: { type: "json_schema" as const, schema: req.schema } } : {}) },
-      });
-      if (req.onText) stream.on("text", (d) => req.onText!(d));
-      const res = await stream.finalMessage();
-      usage.input_tokens += res.usage.input_tokens;
-      usage.output_tokens += res.usage.output_tokens;
-      usage.cache_creation_input_tokens! += res.usage.cache_creation_input_tokens ?? 0;
-      usage.cache_read_input_tokens! += res.usage.cache_read_input_tokens ?? 0;
+      };
+      let res: Anthropic.Message;
+      try {
+        const stream = this.api.messages.stream(params);
+        if (req.onText) stream.on("text", (d) => req.onText!(d));
+        res = await stream.finalMessage();
+      } catch (e) {
+        // Websuche nicht verfügbar (Modell/Konto/Werkzeug-Version) → einmalig ohne Server-Werkzeuge weiter, statt den ganzen Chat zu verlieren
+        if (round === 0 && tools?.some(isServerTool) && e instanceof Anthropic.BadRequestError) {
+          console.warn(`[ai] Server-Werkzeuge abgelehnt, weiter ohne Websuche: ${e.message.slice(0, 300)}`);
+          tools = tools.filter((t) => !isServerTool(t));
+          if (!tools.length) tools = undefined;
+          round--;
+          continue;
+        }
+        throw e;
+      }
+      if (res.container?.id) container = res.container.id;
+      const u: TokenUsage = {
+        input_tokens: res.usage.input_tokens, output_tokens: res.usage.output_tokens,
+        cache_creation_input_tokens: res.usage.cache_creation_input_tokens ?? 0, cache_read_input_tokens: res.usage.cache_read_input_tokens ?? 0,
+        web_searches: res.usage.server_tool_use?.web_search_requests ?? 0,
+      };
+      rounds.push(u);
+      usage.input_tokens += u.input_tokens;
+      usage.output_tokens += u.output_tokens;
+      usage.cache_creation_input_tokens! += u.cache_creation_input_tokens!;
+      usage.cache_read_input_tokens! += u.cache_read_input_tokens!;
+      usage.web_searches! += u.web_searches!;
       if (res.stop_reason === "refusal") throw new ChatAiError("err.aichat.refused");
-      if (res.stop_reason === "max_tokens") throw new ChatAiError("err.aichat.truncated");
-      usage.web_searches = (usage.web_searches ?? 0) + (res.usage.server_tool_use?.web_search_requests ?? 0);
+      const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+      if (res.stop_reason === "max_tokens" && !(calls.length && req.runTool && !last && truncations === 0)) throw new ChatAiError("err.aichat.truncated");
       const roundText = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
       text += roundText;
       if (res.stop_reason === "pause_turn") {
@@ -120,20 +158,27 @@ export class ClaudeChatLlm implements ChatLlm {
         messages.push({ role: "assistant", content: res.content });
         continue;
       }
-      const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-      if (res.stop_reason !== "tool_use" || !calls.length || !req.runTool) break;
+      if ((res.stop_reason !== "tool_use" && res.stop_reason !== "max_tokens") || !calls.length || !req.runTool) break;
       if (roundText && req.onText) req.onText("\n\n");
       if (roundText) text += "\n\n";
       // Antwort unverändert (inkl. Thinking-Blöcke) zurückgeben, alle Ergebnisse in EINER Nutzer-Nachricht
       messages.push({ role: "assistant", content: res.content });
-      const results = await Promise.all(calls.map(async (c) => {
-        req.onTool?.(c.name);
-        const r = await req.runTool!(c.name, c.input).catch((e: unknown) => ({ text: `tool failed: ${e instanceof Error ? e.message : String(e)}`, error: true }));
-        return { type: "tool_result" as const, tool_use_id: c.id, content: r.text.slice(0, 30_000), ...(r.error ? { is_error: true } : {}) };
-      }));
+      const results: Anthropic.ToolResultBlockParam[] = [];
+      if (res.stop_reason === "max_tokens") {
+        // Abgeschnittener Aufruf: nichts ausführen (unvollständige Eingabe), Modell soll aufteilen
+        truncations++;
+        for (const c of calls) results.push({ type: "tool_result", tool_use_id: c.id, content: TRUNCATED_TOOL_CALL, is_error: true });
+      } else {
+        // Nacheinander statt parallel: Schreibwerkzeuge (Tabelle anlegen, Zeilen anfügen) hängen voneinander ab und zählen Limits
+        for (const c of calls) {
+          req.onTool?.(c.name);
+          const r = await req.runTool(c.name, c.input).catch((e: unknown) => ({ text: `tool failed: ${e instanceof Error ? e.message : String(e)}`, error: true }));
+          results.push({ type: "tool_result", tool_use_id: c.id, content: r.text.slice(0, 30_000), ...(r.error ? { is_error: true } : {}) });
+        }
+      }
       messages.push({ role: "user", content: results });
     }
-    return { text, model: this.model, usage };
+    return { text, model: this.model, usage, rounds };
   }
 }
 
